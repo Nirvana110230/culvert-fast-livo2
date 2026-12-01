@@ -361,6 +361,7 @@ VoxelOctoTree *VoxelOctoTree::Insert(const pointWithVar &pv)
   return nullptr;
 }
 
+#include "observation.hpp"
 void VoxelMapManager::StateEstimation(StatesGroup &state_propagat)
 {
   cross_mat_list_.clear();
@@ -506,6 +507,7 @@ void VoxelMapManager::StateEstimation(StatesGroup &state_propagat)
     VD(DIM_STATE)
     solution = K_1.block<DIM_STATE, 6>(0, 0) * HTz + vec.block<DIM_STATE, 1>(0, 0) - G.block<DIM_STATE, 6>(0, 0) * vec.block<6, 1>(0, 0);
     int minRow, minCol;
+    observation::event.linear_rotation=state_.rot_end;
     state_ += solution;
     auto rot_add = solution.block<3, 1>(0, 0);
     auto t_add = solution.block<3, 1>(3, 0);
@@ -532,6 +534,10 @@ void VoxelMapManager::StateEstimation(StatesGroup &state_propagat)
       EKF_stop_flg = true;
     }
     if (EKF_stop_flg) {
+      auto& e=observation::event;
+      e.info=H_T_H.block<6,6>(0,0); e.pixels=e.accepted=effct_feat_num_;
+      e.steps=last_iterations_; e.candidates=feats_down_size_;
+      if (effct_feat_num_) e.rms=std::sqrt(meas_vec.squaredNorm()/effct_feat_num_);
       if (sample_information)
         information.write(replay_timing::windowEnd(), last_iterations_, H_T_H.block<6,6>(0,0));
       if (replay_timing::directory()) {

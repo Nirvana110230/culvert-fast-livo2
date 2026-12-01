@@ -256,6 +256,7 @@ void KeyframeExport::lidar(int64_t stamp, const StatesGroup& state, const PointC
 void KeyframeExport::image(int64_t stamp, const cv::Mat& bgr, const vk::AbstractCamera& camera,
                            const M3D& camera_from_imu, const V3D& camera_from_imu_t, double blind) {
   if (!impl_->pending || impl_->pending->stamp != stamp) return;
+  if (std::getenv("STUDY_GEOMETRY_ONLY")) { impl_->pending->color_status="study_geometry_only"; impl_->sendPending(); return; }
   auto& frame = *impl_->pending;
   frame.image_stamp = stamp;
   if (bgr.type() != CV_8UC3 || bgr.cols != camera.width() || bgr.rows != camera.height()) {

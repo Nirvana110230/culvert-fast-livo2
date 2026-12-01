@@ -124,6 +124,8 @@ void VIOManager::setLidarToCameraExtrinsic(vector<double> &R, vector<double> &P)
 
 void VIOManager::initializeVIO()
 {
+  if (exposure_estimate_en || inverse_composition_en)
+    throw std::invalid_argument("Affine-patch candidate requires forward alignment and fixed filter exposure");
   if (!cam || cam->width() <= 0 || cam->height() <= 0)
     throw std::invalid_argument("VIO requires a camera with positive image dimensions");
   if (patch_size < 2 || patch_size % 2 || patch_pyrimid_level <= 0 || patch_pyrimid_level > 27 ||
@@ -405,6 +407,8 @@ double VIOManager::calculateNCC(const float* a, const float* b, int count)
                      b, std::accumulate(b, b + count, 0.0) / count, count);
 }
 
+#include "observation.hpp"
+#include "affine_patch.hpp"
 void VIOManager::retrieveFromVisualSparseMap(cv::Mat img, vector<pointWithVar> &pg, const unordered_map<VOXEL_LOCATION, VoxelOctoTree *> &plane_map)
 {
   visual_submap->reset();
@@ -520,6 +524,7 @@ void VIOManager::retrieveFromVisualSparseMap(cv::Mat img, vector<pointWithVar> &
         if (inFrame(img, pc, border))
         {
           // cv::circle(img_cp, cv::Point2f(pc[0], pc[1]), 3, cv::Scalar(0, 255, 255), -1, 8);
+          ++observation::event.visible;
           voxel_in_fov = true;
           int index = static_cast<int>(pc[1] / grid_size) * grid_n_width + static_cast<int>(pc[0] / grid_size);
           grid_num[index] = TYPE_MAP;
@@ -656,6 +661,7 @@ void VIOManager::retrieveFromVisualSparseMap(cv::Mat img, vector<pointWithVar> &
 
       VisualPoint *pt = retrieve_voxel_points[i];
       if (!pt || pt->obs_.empty()) continue;
+      ++observation::event.candidates;
       // visual_sub_map_cur.push_back(pt); // before
 
       V2D pc(new_frame_->w2c(pt->pos_));
@@ -799,23 +805,9 @@ void VIOManager::retrieveFromVisualSparseMap(cv::Mat img, vector<pointWithVar> &
       // The original level-zero photometric gate precedes pyramid optimization.
       if (!warped || !getImagePatch(img, pc, patch_buffer.data(), 0)) continue;
 
-      float error = 0.0;
-      for (int ind = 0; ind < patch_size_total; ind++)
-      {
-        error += (ref_ftr->inv_expo_time_ * patch_wrap[ind] - state->inv_expo_time * patch_buffer[ind]) *
-                 (ref_ftr->inv_expo_time_ * patch_wrap[ind] - state->inv_expo_time * patch_buffer[ind]);
-      }
-
-      if (ncc_en)
-      {
-        double ncc = calculateNCC(patch_wrap.data(), patch_buffer.data(), patch_size_total);
-        if (ncc < ncc_thre)
-        {
-          // grid_num[i] = TYPE_UNKNOWN;
-          continue;
-        }
-      }
-
+      float error = 0.f;
+      ++observation::event.tested;
+      if (!affine_patch::gate(patch_wrap.data(), patch_buffer.data(), patch_size_total, error)) continue;
       if (error > outlier_threshold * patch_size_total) { continue; }
 
       if (inverse_composition_en && !normal_en)
@@ -825,6 +817,9 @@ void VIOManager::retrieveFromVisualSparseMap(cv::Mat img, vector<pointWithVar> &
       }
       pt->last_used_frame_ = frame_count;
       ref_ftr->last_used_frame_ = frame_count;
+      ++observation::event.accepted;
+      ++observation::event.cells[int(pc[1]*3/height)*3+int(pc[0]*3/width)];
+      observation::event.depth_sum+=pt_cam.z();
       visual_submap->voxel_points.push_back(pt);
       visual_submap->propa_errors.push_back(error);
       visual_submap->search_levels.push_back(search_level);
@@ -1574,6 +1569,7 @@ void VIOManager::updateState(cv::Mat img, int level)
     
     float error = 0.0;
     int n_meas = 0;
+    std::vector<unsigned char> study_used(total_points,0);
     // int max_threads = omp_get_max_threads();
     // int desired_threads = std::min(max_threads, total_points);
     // omp_set_num_threads(desired_threads);
@@ -1603,6 +1599,7 @@ void VIOManager::updateState(cv::Mat img, int level)
       const V2D pc = cam->world2cam(pf);
       PatchSampler sample;
       if (!sample.init(img, pc, patch_size, pyramid_level, true)) continue;
+
       const float inv_scale = 1.0f / sample.scale;
 
       computeProjectionJacobian(pf, Jdpi);
@@ -1610,7 +1607,7 @@ void VIOManager::updateState(cv::Mat img, int level)
       p_hat << SKEW_SYM_MATRX(pf);
 
       const auto& P = visual_submap->warp_patch[i];
-      double inv_ref_expo = visual_submap->inv_expo_list[i];
+
       // ROS_ERROR("inv_ref_expo: %.3lf, state->inv_expo_time: %.3lf\n", inv_ref_expo, state->inv_expo_time);
 
       for (int x = 0; x < patch_size; x++)
@@ -1623,7 +1620,7 @@ void VIOManager::updateState(cv::Mat img, int level)
           const float dv = 0.5f * (sample.value(pixel + sample.row_step) - sample.value(pixel - sample.row_step));
 
           Jimg << du, dv;
-          Jimg = Jimg * state->inv_expo_time;
+
           Jimg = Jimg * inv_scale;
           Jdphi = Jimg * Jdpi * p_hat;
           Jdp = -Jimg * Jdpi;
@@ -1631,17 +1628,19 @@ void VIOManager::updateState(cv::Mat img, int level)
           Jdt = Jdp * Jdp_dt;
 
           const double cur_value = sample.value(pixel);
-          double res = state->inv_expo_time * cur_value - inv_ref_expo * P[patch_size_total * level + x * patch_size + y];
+          double res = cur_value - P[patch_size_total * level + x * patch_size + y];
 
           z(i * patch_size_total + x * patch_size + y) = res;
 
-          patch_error += res * res;
-          n_meas += 1;
+
           
-          if (exposure_estimate_en) { H_sub.block<1, 7>(i * patch_size_total + x * patch_size + y, 0) << JdR, Jdt, cur_value; }
-          else { H_sub.block<1, 6>(i * patch_size_total + x * patch_size + y, 0) << JdR, Jdt; }
+          H_sub.block<1, 6>(i * patch_size_total + x * patch_size + y, 0) << JdR, Jdt;
         }
       }
+      if (!affine_patch::project(P.data() + patch_size_total * level, patch_size_total,
+                                 i * patch_size_total, z, H_sub, patch_error)) continue;
+      study_used[i] = 1;
+      n_meas += patch_size_total;
       visual_submap->errors[i] = patch_error;
       error += patch_error;
     }
@@ -1676,6 +1675,11 @@ void VIOManager::updateState(cv::Mat img, int level)
       H_T_H.setZero();
       G.setZero();
       H_T_H.block<7, 7>(0, 0) = H_sub_T * H_sub;
+      auto& e=observation::event;
+      e.info=H_T_H.block<6,6>(0,0)/img_point_cov;
+      e.linear_rotation=state->rot_end;
+      e.pixels=n_meas; e.rms=std::sqrt(error); e.level=level; ++e.steps;
+      observation::capturePhoto(z,study_used,patch_size_total,level,iteration,frame_count);
       MD(DIM_STATE, DIM_STATE) &&K_1 = (H_T_H + (state->cov / img_point_cov).inverse()).inverse();
       auto &&HTz = H_sub_T * z;
       // K = K_1.block<DIM_STATE,6>(0,0) * H_sub_T;
@@ -1830,7 +1834,7 @@ bool VIOManager::processFrame(cv::Mat &img, vector<pointWithVar> &pg, const unor
   double t2 = omp_get_wtime();
 
   const auto previous_steps = visual_update_steps;
-  computeJacobianAndUpdateEKF(img);
+  if (!observation::muted()) computeJacobianAndUpdateEKF(img);
   if (visual_update_steps != previous_steps) ++visual_update_frames;
 
   double t3 = omp_get_wtime();

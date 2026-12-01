@@ -16,6 +16,7 @@ which is included as part of this source code package.
 */
 
 #include "LIVMapper.h"
+#include "observation.hpp"
 #include "keyframe_export.h"
 #include "rolling_csv.hpp"
 #include "replay_timing_audit.hpp"
@@ -716,7 +717,13 @@ void LIVMapper::run(rclcpp::Node::SharedPtr &node, std::function<bool()> next_re
 
     // if (!p_imu->imu_time_init) continue;
 
+    auto& event=observation::event;
+    event=observation::Event{};
+    event.stamp=LidarMeasures.last_lio_update_time;
+    const auto study_before=_state;
+    const double study_start=wall();
     stateEstimationAndMapping();
+    if (event.stamp>0) observation::write(LidarMeasures.lio_vio_flg==VIO?'V':'L',study_before,_state,(wall()-study_start)*1000);
     const auto sampled_at = wall();
     if (last_sample < 0 || sampled_at - last_sample >= 1.0) {
       last_sample = sampled_at;
