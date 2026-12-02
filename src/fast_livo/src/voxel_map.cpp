@@ -11,6 +11,7 @@ which is included as part of this source code package.
 */
 
 #include "voxel_map.h"
+#include "map_insertion_fence.h"
 #include "replay_timing_audit.hpp"
 #include "lio_information.hpp"
 #include "startup_parameters.h"
@@ -362,7 +363,7 @@ VoxelOctoTree *VoxelOctoTree::Insert(const pointWithVar &pv)
 }
 
 #include "observation.hpp"
-void VoxelMapManager::StateEstimation(StatesGroup &state_propagat)
+void VoxelMapManager::StateEstimation(StatesGroup &state_propagat, bool require_finite)
 {
   cross_mat_list_.clear();
   cross_mat_list_.reserve(feats_down_size_);
@@ -509,6 +510,7 @@ void VoxelMapManager::StateEstimation(StatesGroup &state_propagat)
     int minRow, minCol;
     observation::event.linear_rotation=state_.rot_end;
     state_ += solution;
+    if (require_finite && !map_insertion_fence::finite(state_)) return;
     auto rot_add = solution.block<3, 1>(0, 0);
     auto t_add = solution.block<3, 1>(3, 0);
     if ((rot_add.norm() * 57.3 < 0.01) && (t_add.norm() * 100 < 0.015)) { flg_EKF_converged = true; }
@@ -525,6 +527,7 @@ void VoxelMapManager::StateEstimation(StatesGroup &state_propagat)
       // _state.cov = (I_STATE - G) * _state.cov;
       state_.cov.block<DIM_STATE, DIM_STATE>(0, 0) =
           (I_STATE.block<DIM_STATE, DIM_STATE>(0, 0) - G.block<DIM_STATE, DIM_STATE>(0, 0)) * state_.cov.block<DIM_STATE, DIM_STATE>(0, 0);
+      if (require_finite && !map_insertion_fence::finite(state_)) return;
       // total_distance += (_state.pos_end - position_last).norm();
       position_last_ = state_.pos_end;
       geoQuat_ = tf::createQuaternionMsgFromRollPitchYaw(euler_cur(0), euler_cur(1), euler_cur(2));

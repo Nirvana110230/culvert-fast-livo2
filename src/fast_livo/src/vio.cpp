@@ -11,6 +11,7 @@ which is included as part of this source code package.
 */
 
 #include "vio.h"
+#include "map_insertion_fence.h"
 #include "rolling_csv.hpp"
 #include "visual_voxel_key.h"
 #include <memory>
@@ -409,7 +410,9 @@ double VIOManager::calculateNCC(const float* a, const float* b, int count)
 
 #include "observation.hpp"
 #include "affine_patch.hpp"
-void VIOManager::retrieveFromVisualSparseMap(cv::Mat img, vector<pointWithVar> &pg, const unordered_map<VOXEL_LOCATION, VoxelOctoTree *> &plane_map)
+void VIOManager::retrieveFromVisualSparseMap(cv::Mat img, vector<pointWithVar> &pg,
+                                            const unordered_map<VOXEL_LOCATION, VoxelOctoTree *> &plane_map,
+                                            const std::function<void(VisualPoint*, Feature*)>& before_lookup_write)
 {
   visual_submap->reset();
   total_points = 0;
@@ -710,6 +713,7 @@ void VIOManager::retrieveFromVisualSparseMap(cv::Mat img, vector<pointWithVar> &
         if (pt->obs_.size() == 1)
         {
           ref_ftr = *pt->obs_.begin();
+          if (before_lookup_write) before_lookup_write(pt, nullptr);
           pt->ref_patch = ref_ftr;
           pt->has_ref_patch_ = ref_ftr && ref_ftr->hasImagePatch();
         }
@@ -741,6 +745,7 @@ void VIOManager::retrieveFromVisualSparseMap(cv::Mat img, vector<pointWithVar> &
               ref_ftr = ref_patch_temp;
             }
           }
+          if (before_lookup_write) before_lookup_write(pt, nullptr);
           pt->ref_patch = ref_ftr;
           pt->has_ref_patch_ = ref_ftr != nullptr;
         }
@@ -810,6 +815,7 @@ void VIOManager::retrieveFromVisualSparseMap(cv::Mat img, vector<pointWithVar> &
       if (!affine_patch::gate(patch_wrap.data(), patch_buffer.data(), patch_size_total, error)) continue;
       if (error > outlier_threshold * patch_size_total) { continue; }
 
+      if (before_lookup_write) before_lookup_write(pt, ref_ftr);
       if (inverse_composition_en && !normal_en)
       {
         pt->ref_patch = ref_ftr;
@@ -857,9 +863,11 @@ void VIOManager::computeJacobianAndUpdateEKF(cv::Mat img)
     }
     else
       updateState(img, level);
+    if (require_finite_state && !map_insertion_fence::finite(*state)) return;
   }
   if (starting_steps == visual_update_steps) return;
   state->cov -= (G * state->cov).eval();
+  if (require_finite_state && !map_insertion_fence::finite(*state)) return;
   updateFrameState(*state);
 }
 
@@ -1533,6 +1541,7 @@ void VIOManager::updateStateInverse(cv::Mat img, int level)
       G.block<DIM_STATE, 6>(0, 0) = K_1.block<DIM_STATE, 6>(0, 0) * H_T_H.block<6, 6>(0, 0);
       const MD(DIM_STATE, 1) solution = -K_1.block<DIM_STATE, 6>(0, 0) * HTz + vec - G.block<DIM_STATE, 6>(0, 0) * vec.block<6, 1>(0, 0);
       (*state) += solution;
+      if (require_finite_state && !map_insertion_fence::finite(*state)) return;
       ++visual_update_steps; // Accepted photometric residual/Jacobian update.
       auto &&rot_add = solution.block<3, 1>(0, 0);
       auto &&t_add = solution.block<3, 1>(3, 0);
@@ -1699,6 +1708,7 @@ void VIOManager::updateState(cv::Mat img, int level)
       solution = -K_1.block<DIM_STATE, 7>(0, 0) * HTz + vec - G.block<DIM_STATE, 7>(0, 0) * vec.block<7, 1>(0, 0);
 
       (*state) += solution;
+      if (require_finite_state && !map_insertion_fence::finite(*state)) return;
       ++visual_update_steps; // Accepted photometric residual/Jacobian update.
       auto &&rot_add = solution.block<3, 1>(0, 0);
       auto &&t_add = solution.block<3, 1>(3, 0);
@@ -1818,7 +1828,9 @@ void VIOManager::dumpDataForColmap()
   cnt++;
 }
 
-bool VIOManager::processFrame(cv::Mat &img, vector<pointWithVar> &pg, const unordered_map<VOXEL_LOCATION, VoxelOctoTree *> &feat_map, double img_time)
+bool VIOManager::processFrame(cv::Mat &img, vector<pointWithVar> &pg,
+                              const unordered_map<VOXEL_LOCATION, VoxelOctoTree *> &feat_map, double img_time,
+                              const std::function<bool()>& allow_map_write)
 {
   if (img.empty() || (img.type() != CV_8UC1 && img.type() != CV_8UC3)) return false;
   if (width != img.cols || height != img.rows)
@@ -1839,13 +1851,40 @@ bool VIOManager::processFrame(cv::Mat &img, vector<pointWithVar> &pg, const unor
   resetGrid();
   double t1 = omp_get_wtime();
 
-  retrieveFromVisualSparseMap(img, pg, feat_map);
+  struct LookupUndo {
+    VisualPoint* point;
+    Feature* used_feature;
+    Feature* old_reference;
+    bool had_reference;
+    std::uint64_t point_used, feature_used;
+  };
+  std::vector<LookupUndo> lookup_changes;
+  std::function<void(VisualPoint*, Feature*)> remember_lookup;
+  if (allow_map_write) {
+    // Lookup temporarily changes references used by inverse-composition EKF.
+    remember_lookup = [&](VisualPoint* point, Feature* feature) {
+      lookup_changes.push_back({point, feature, point->ref_patch, point->has_ref_patch_,
+                                point->last_used_frame_, feature ? feature->last_used_frame_ : 0});
+    };
+  }
+  retrieveFromVisualSparseMap(img, pg, feat_map, remember_lookup);
 
   double t2 = omp_get_wtime();
 
   const auto previous_steps = visual_update_steps;
   if (!observation::muted()) computeJacobianAndUpdateEKF(img);
   if (visual_update_steps != previous_steps) ++visual_update_frames;
+
+  if (allow_map_write && !allow_map_write()) {
+    for (auto change = lookup_changes.rbegin(); change != lookup_changes.rend(); ++change) {
+      change->point->ref_patch = change->old_reference;
+      change->point->has_ref_patch_ = change->had_reference;
+      change->point->last_used_frame_ = change->point_used;
+      if (change->used_feature) change->used_feature->last_used_frame_ = change->feature_used;
+    }
+    ++frame_count;
+    return true;
+  }
 
   double t3 = omp_get_wtime();
 

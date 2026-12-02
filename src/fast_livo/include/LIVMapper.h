@@ -16,6 +16,7 @@ which is included as part of this source code package.
 #include "IMU_Processing.h"
 #include "vio.h"
 #include "preprocess.h"
+#include "map_insertion_fence.h"
 #if __has_include(<cv_bridge/cv_bridge.hpp>)
 #include <cv_bridge/cv_bridge.hpp>
 #else
@@ -46,6 +47,8 @@ public:
   void publishNavigationSource();
   void savePCD();
   void processImu();
+  void logMapFence(double stamp, map_insertion_fence::Stage stage, const StatesGroup& state,
+                   bool write_allowed, int matches = -1);
   
   bool sync_packages(LidarMeasureGroup &meas, bool input_eof = false);
   void prop_imu_once(StatesGroup &imu_prop_state, const double dt, V3D acc_avr, V3D angvel_avr);
@@ -97,6 +100,9 @@ public:
   double match_time = 0, solve_time = 0, solve_const_H_time = 0;
 
   bool lidar_map_inited = false, pcd_save_en = false, img_save_en = false, pub_effect_point_en = false, pose_output_en = false, ros_driver_fix_en = false, hilti_en = false;
+  map_insertion_fence::Fence map_fence_;
+  std::ofstream map_fence_log_;
+  bool map_fence_latch_reported_ = false;
   int img_save_interval = 1, pcd_save_interval = -1, pcd_save_type = 0;
   int pub_scan_num = 1;
 

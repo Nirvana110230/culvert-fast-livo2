@@ -26,6 +26,13 @@ which is included as part of this source code package.
 #include <vikit/camera_loader.h>
 
 using namespace Sophus;
+namespace {
+double stateSpeed(const StatesGroup& state)
+{
+  return std::hypot(state.vel_end.x(), state.vel_end.y(), state.vel_end.z());
+}
+}
+
 LIVMapper::LIVMapper(rclcpp::Node::SharedPtr &node, std::string node_name)
     : node(std::make_shared<rclcpp::Node>(node_name)),
       extT(0, 0, 0),
@@ -53,6 +60,7 @@ LIVMapper::LIVMapper(rclcpp::Node::SharedPtr &node, std::string node_name)
   pcl_wait_save_intensity.reset(new PointCloudXYZI());
   voxelmap_manager.reset(new VoxelMapManager(voxel_config, voxel_map));
   vio_manager.reset(new VIOManager());
+  vio_manager->require_finite_state = map_fence_.enabled();
   root_dir = ROOT_DIR;
   initializeFiles();
   initializeComponents(this->node);          // initialize components errors
@@ -85,6 +93,16 @@ LIVMapper::~LIVMapper() {}
 
 void LIVMapper::readParameters(rclcpp::Node::SharedPtr &node)
 {
+  const auto fixed_fence = startup_parameters::readOnly();
+  const bool fence_enabled = node->declare_parameter<bool>("map_insertion_fence.enabled", false, fixed_fence);
+  const auto min_matches = node->declare_parameter<int>("map_insertion_fence.min_plane_matches", 1, fixed_fence);
+  if (fence_enabled && (min_matches <= 0 || min_matches > std::numeric_limits<int>::max()))
+    throw std::invalid_argument("map_insertion_fence.min_plane_matches exceeds the supported count range");
+  map_fence_ = map_insertion_fence::Fence({
+      fence_enabled,
+      node->declare_parameter<double>("map_insertion_fence.max_speed_m_s", 0.0, fixed_fence),
+      node->declare_parameter<double>("map_insertion_fence.match_timeout_s", 0.5, fixed_fence),
+      fence_enabled ? static_cast<int>(min_matches) : 1});
   // declare parameters
   // Frozen pinhole calibration: declare before Vikit reads ROS overrides.
   this->node->declare_parameter<std::string>("parameter_blackboard.model");
@@ -394,7 +412,7 @@ void LIVMapper::processImu()
 
   p_imu->Process2(LidarMeasures, _state, feats_undistort);
 
-  if (gravity_align_en) gravityAlignment();
+  if (gravity_align_en && (!map_fence_.enabled() || map_insertion_fence::finite(_state))) gravityAlignment();
 
   state_propagat = _state;
   voxelmap_manager->state_ = _state;
@@ -405,6 +423,25 @@ void LIVMapper::processImu()
   // std::cout << "[ Mapping ] feats_undistort: " << feats_undistort->size() << std::endl;
   // std::cout << "[ Mapping ] predict cov: " << _state.cov.diagonal().transpose() << std::endl;
   // std::cout << "[ Mapping ] predict sta: " << state_propagat.pos_end.transpose() << state_propagat.vel_end.transpose() << std::endl;
+}
+
+void LIVMapper::logMapFence(double stamp, map_insertion_fence::Stage stage, const StatesGroup& state,
+                            bool write_allowed, int matches)
+{
+  using map_insertion_fence::name;
+  map_fence_log_ << std::setprecision(17) << stamp << ',' << name(stage) << ',' << name(map_fence_.status())
+                 << ',' << name(map_fence_.reason()) << ',' << write_allowed << ',' << matches << ','
+                 << map_insertion_fence::finite(state) << ',' << stateSpeed(state) << ','
+                 << state.pos_end.x() << ',' << state.pos_end.y() << ',' << state.pos_end.z() << ','
+                 << state.vel_end.x() << ',' << state.vel_end.y() << ',' << state.vel_end.z() << ','
+                 << map_fence_.firstTrustLossTime() << '\n';
+  if (map_fence_.latched() && !map_fence_latch_reported_) {
+    map_fence_latch_reported_ = true;
+    map_fence_log_.flush();
+    RCLCPP_WARN(node->get_logger(), "Mapping writes latched at %.9f s (%s, %s): %s",
+                map_fence_.firstTrustLossTime(), name(map_fence_.status()), name(map_fence_.failureStage()),
+                name(map_fence_.reason()));
+  }
 }
 
 void LIVMapper::stateEstimationAndMapping() 
@@ -423,8 +460,7 @@ void LIVMapper::stateEstimationAndMapping()
 
 void LIVMapper::handleVIO() 
 {
-    
-  if (pcl_w_wait_pub->empty() || (pcl_w_wait_pub == nullptr)) 
+  if (!pcl_w_wait_pub || (pcl_w_wait_pub->empty() && (!map_fence_.enabled() || !lidar_map_inited)))
   {
     std::cout << "[ VIO ] No point!!!" << std::endl;
     return;
@@ -442,8 +478,26 @@ void LIVMapper::handleVIO()
   }
 
   const auto visual_steps_before = vio_manager->visual_update_steps;
+  const double stamp_s = LidarMeasures.measures.back().vio_time;
+  bool write_map = true;
+  std::function<bool()> map_write_permitted;
+  if (map_fence_.enabled()) {
+    map_write_permitted = [&] {
+      write_map = map_fence_.checkMotion(stamp_s, map_insertion_fence::Stage::Vio,
+                     map_insertion_fence::finite(_state), stateSpeed(_state)) && map_fence_.canWriteVisual();
+      logMapFence(stamp_s, map_insertion_fence::Stage::Vio, _state, write_map);
+      return write_map;
+    };
+  }
   if (!vio_manager->processFrame(LidarMeasures.measures.back().img, _pv_list, voxelmap_manager->voxel_map_,
-                                 LidarMeasures.last_lio_update_time - _first_lidar_time)) {
+                                 LidarMeasures.last_lio_update_time - _first_lidar_time, map_write_permitted)) {
+    pcl_w_wait_pub->clear();
+    return;
+  }
+
+  if (!write_map) {
+    if (keyframe_export && !p_imu->imu_need_init && map_insertion_fence::finite(_state))
+      keyframe_export->recordState(std::llround(stamp_s * 1e9), "VIO_fenced", _state);
     pcl_w_wait_pub->clear();
     return;
   }
@@ -484,12 +538,23 @@ void LIVMapper::handleVIO()
 
 void LIVMapper::handleLIO() 
 {    
-           
-  if (feats_undistort->empty() || (feats_undistort == nullptr)) 
+  using map_insertion_fence::Stage;
+  const double stamp_s = LidarMeasures.measures.back().lio_time;
+  const auto no_support = [&] {
+    if (!map_fence_.enabled() || (imu_en && p_imu->imu_need_init)) return;
+    map_fence_.acceptLio(stamp_s, 0);
+    logMapFence(stamp_s, Stage::Lio, _state, false, 0);
+    if (keyframe_export && map_insertion_fence::validTimestamp(stamp_s))
+      keyframe_export->recordState(std::llround(stamp_s * 1e9), "LIO_fenced", _state);
+    pcl_w_wait_pub->clear();
+  };
+  if (!feats_undistort || feats_undistort->empty())
   {
+    no_support();
     std::cout << "[ LIO ]: No point!!!" << std::endl;
     return;
   }
+  if (map_fence_.enabled() && imu_en && p_imu->imu_need_init) return;
 
   double t0 = omp_get_wtime();
 
@@ -499,12 +564,17 @@ void LIVMapper::handleLIO()
   double t_down = omp_get_wtime();
 
   feats_down_size = feats_down_body->points.size();
+  if (map_fence_.enabled() && feats_down_size == 0) {
+    no_support();
+    return;
+  }
   voxelmap_manager->feats_down_body_ = feats_down_body;
   transformLidar(_state.rot_end, _state.pos_end, feats_down_body, feats_down_world);
   voxelmap_manager->feats_down_world_ = feats_down_world;
   voxelmap_manager->feats_down_size_ = feats_down_size;
   
-  if (!lidar_map_inited) 
+  const bool bootstrap = !lidar_map_inited;
+  if (bootstrap)
   {
     lidar_map_inited = true;
     voxelmap_manager->BuildVoxelMap();
@@ -512,18 +582,32 @@ void LIVMapper::handleLIO()
 
   double t1 = omp_get_wtime();
 
-  voxelmap_manager->StateEstimation(state_propagat);
+  voxelmap_manager->StateEstimation(state_propagat, map_fence_.enabled());
   _state = voxelmap_manager->state_;
   _pv_list = voxelmap_manager->pv_list_;
-  publishNavigationSource();
+  const auto& matches = voxelmap_manager->ptpl_list_;
+  const bool write_map = !map_fence_.enabled() ||
+      (map_fence_.checkMotion(stamp_s, Stage::Lio, map_insertion_fence::finite(_state), stateSpeed(_state)) &&
+       map_fence_.acceptLio(stamp_s, matches.size()));
+  if (map_fence_.enabled()) logMapFence(stamp_s, Stage::Lio, _state, write_map, static_cast<int>(matches.size()));
+  if (write_map) publishNavigationSource();
+  else if (bootstrap) {
+    // The first scan supplies its own tentative map for matching. Keep it only after admission.
+    for (auto& cell : voxelmap_manager->voxel_map_) delete cell.second;
+    voxelmap_manager->voxel_map_.clear();
+    lidar_map_inited = false;
+  }
+
+  if (map_fence_.enabled() && !map_insertion_fence::finite(_state)) return;
 
   if (keyframe_export && !p_imu->imu_need_init && LidarMeasures.lio_vio_flg == LIO &&
       feats_down_size > 0 && !LidarMeasures.measures.back().imu.empty() &&
       p_imu->deskew_reference_s == LidarMeasures.last_lio_update_time &&
       LidarMeasures.measures.back().lio_time == LidarMeasures.last_lio_update_time) {
     const auto stamp = std::llround(LidarMeasures.measures.back().lio_time * 1e9);
-    const auto& matches = voxelmap_manager->ptpl_list_;
-    if (matches.empty()) {
+    if (!write_map) {
+      keyframe_export->recordState(stamp, "LIO_fenced", _state);
+    } else if (matches.empty()) {
       keyframe_export->recordState(stamp, "LIO_no_plane_match", _state);
     } else {
       double residual_sum = 0;
@@ -535,7 +619,7 @@ void LIVMapper::handleLIO()
 
   double t2 = omp_get_wtime();
 
-  if (imu_prop_enable) 
+  if (imu_prop_enable && !map_fence_.latched())
   {
     ekf_finish_once = true;
     latest_ekf_state = _state;
@@ -564,6 +648,11 @@ void LIVMapper::handleLIO()
     evoFile << std::fixed;
     evoFile << LidarMeasures.last_lio_update_time << " " << _state.pos_end[0] << " " << _state.pos_end[1] << " " << _state.pos_end[2] << " "
             << q.x() << " " << q.y() << " " << q.z() << " " << q.w() << std::endl;
+  }
+
+  if (!write_map) {
+    pcl_w_wait_pub->clear();
+    return;
   }
   
   euler_cur = RotMtoEuler(_state.rot_end);
@@ -683,6 +772,13 @@ void LIVMapper::savePCD()
 
 void LIVMapper::run(rclcpp::Node::SharedPtr &node, std::function<bool()> next_record)
 {
+  using map_insertion_fence::Stage;
+  if (map_fence_.enabled()) {
+    map_fence_log_.open("Log/map_insertion_fence.csv", std::ios::out);
+    if (!map_fence_log_) throw std::runtime_error("Cannot open map insertion fence log");
+    map_fence_log_ << "stamp_s,stage,status,reason,map_write_allowed,matches,finite_state,speed_m_s,"
+                      "x,y,z,vx,vy,vz,first_trust_loss_s\n";
+  }
   rclcpp::WallRate rate(5000);
   RollingCsv eval("Log/processing.csv",
       "wall_s,ros_s,scan_begin_s,scan_end_s,state_s,processing_ms,cycle_ms,frames,lidar_queue,imu_queue,"
@@ -720,12 +816,24 @@ void LIVMapper::run(rclcpp::Node::SharedPtr &node, std::function<bool()> next_re
 
     const bool trace = estimator_trace::enabled();
     const auto& measurement = LidarMeasures.measures.back();
+    const bool is_vio = LidarMeasures.lio_vio_flg == VIO;
+    const double measurement_s = is_vio ? measurement.vio_time : measurement.lio_time;
+    if (map_fence_.enabled() && !map_insertion_fence::finite(_state)) {
+      map_fence_.checkMotion(measurement_s, Stage::Prior, false, stateSpeed(_state));
+      logMapFence(measurement_s, Stage::Prior, _state, false);
+      break;
+    }
     if (trace) {
       estimator_trace::update_index = synced;
       estimator_trace::window = {};
       estimator_trace::record(LidarMeasures.last_lio_update_time, "prior", _state, measurement.imu.size());
     }
     processImu();
+    const bool prediction_finite = !map_fence_.enabled() || map_insertion_fence::finite(_state);
+    const bool estimate = !map_fence_.enabled() || map_fence_.checkMotion(
+        measurement_s, Stage::Prediction, prediction_finite, stateSpeed(_state));
+    if (map_fence_.enabled()) logMapFence(measurement_s, Stage::Prediction, _state, false);
+    if (!prediction_finite) break;
     if (trace)
       estimator_trace::record(LidarMeasures.last_lio_update_time, "propagated", _state, measurement.imu.size());
 
@@ -737,13 +845,24 @@ void LIVMapper::run(rclcpp::Node::SharedPtr &node, std::function<bool()> next_re
     const auto study_before=_state;
     const double study_start=wall();
     const auto visual_steps_before = vio_manager->visual_update_steps;
-    stateEstimationAndMapping();
-    if (event.stamp>0) observation::write(LidarMeasures.lio_vio_flg==VIO?'V':'L',study_before,_state,(wall()-study_start)*1000);
-    if (trace)
-      estimator_trace::record(LidarMeasures.last_lio_update_time, LidarMeasures.lio_vio_flg == VIO ? "VIO" : "LIO",
+    if (estimate) {
+      stateEstimationAndMapping();
+    } else {
+      pcl_w_wait_pub->clear();
+      if (keyframe_export && !p_imu->imu_need_init && map_insertion_fence::validTimestamp(measurement_s))
+        keyframe_export->recordState(std::llround(measurement_s * 1e9),
+                                     is_vio ? "VIO_fenced_prediction" : "LIO_fenced_prediction", _state);
+    }
+    if (map_fence_.enabled() && !map_insertion_fence::finite(_state)) break;
+    if (event.stamp>0 && estimate) observation::write(is_vio?'V':'L',study_before,_state,(wall()-study_start)*1000);
+    if (trace) {
+      const char* stage = estimate ? (is_vio ? "VIO" : "LIO")
+                                   : (is_vio ? "VIO_fenced_prediction" : "LIO_fenced_prediction");
+      estimator_trace::record(LidarMeasures.last_lio_update_time, stage,
                               _state, measurement.imu.size(), voxelmap_manager->voxel_map_.size(),
-                              vio_manager->feat_map.size(), LidarMeasures.lio_vio_flg == VIO ? 0 : event.accepted,
+                              vio_manager->feat_map.size(), is_vio ? 0 : event.accepted,
                               vio_manager->visual_update_steps - visual_steps_before);
+    }
     const auto sampled_at = wall();
     if (last_sample < 0 || sampled_at - last_sample >= 1.0) {
       last_sample = sampled_at;
@@ -787,8 +906,8 @@ void LIVMapper::prop_imu_once(StatesGroup &imu_prop_state, const double dt, V3D 
 
 void LIVMapper::imu_prop_callback()
 {
-  if (p_imu->imu_need_init || !new_imu || !ekf_finish_once) { return; }
-  mtx_buffer_imu_prop.lock();
+  if (p_imu->imu_need_init || !new_imu || !ekf_finish_once || !map_fence_.canWriteVisual()) { return; }
+  std::lock_guard<std::mutex> lock(mtx_buffer_imu_prop);
   new_imu = false; // 控制 propagate 频率和 IMU 频率一致
   if (imu_prop_enable && !prop_imu_buffer.empty())
   {
@@ -824,6 +943,7 @@ void LIVMapper::imu_prop_callback()
       last_t_from_lidar_end_time = t_from_lidar_end_time;
     }
 
+    if (map_fence_.enabled() && !map_insertion_fence::finite(imu_propagate)) return;
     V3D posi, vel_i;
     Eigen::Quaterniond q;
     posi = imu_propagate.pos_end;
@@ -848,7 +968,6 @@ void LIVMapper::imu_prop_callback()
     imu_prop_odom.twist.twist.linear.z = vel_i.z();
     pubImuPropOdom->publish(imu_prop_odom);
   }
-  mtx_buffer_imu_prop.unlock();
 }
 
 void LIVMapper::transformLidar(const Eigen::Matrix3d rot, const Eigen::Vector3d t, const PointCloudXYZI::Ptr &input_cloud, PointCloudXYZI::Ptr &trans_cloud)
@@ -1080,7 +1199,7 @@ void LIVMapper::bufferImu(const sensor_msgs::msg::Imu::ConstSharedPtr &msg_in)
   if (imu_prop_enable)
   {
     mtx_buffer_imu_prop.lock();
-    if (imu_prop_enable && !p_imu->imu_need_init) { prop_imu_buffer.push_back(*msg); }
+    if (imu_prop_enable && !p_imu->imu_need_init && !map_fence_.latched()) { prop_imu_buffer.push_back(*msg); }
     newest_imu = *msg;
     new_imu = true;
     mtx_buffer_imu_prop.unlock();

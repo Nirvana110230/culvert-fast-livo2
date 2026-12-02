@@ -18,6 +18,7 @@ which is included as part of this source code package.
 #include "visual_map_lru.h"
 #include <opencv2/imgproc/imgproc_c.h>
 #include <pcl/filters/voxel_grid.h>
+#include <functional>
 #include <set>
 #include <vikit/math_utils.h>
 #include <vikit/robust_cost.h>
@@ -110,6 +111,7 @@ public:
   bool normal_en, inverse_composition_en, exposure_estimate_en, raycast_en, has_ref_patch_cache = false;
   std::vector<unsigned char> ref_patch_valid;
   bool ncc_en = false, colmap_output_en = false;
+  bool require_finite_state = false;
 
   int width, height, grid_n_width, grid_n_height, length;
   double image_resize_factor;
@@ -156,8 +158,12 @@ public:
   void updateStateInverse(cv::Mat img, int level);
   void updateState(cv::Mat img, int level);
   bool acceptsPhotometricSupport(int pixel_rows) const;
-  bool processFrame(cv::Mat &img, vector<pointWithVar> &pg, const unordered_map<VOXEL_LOCATION, VoxelOctoTree *> &feat_map, double img_time);
-  void retrieveFromVisualSparseMap(cv::Mat img, vector<pointWithVar> &pg, const unordered_map<VOXEL_LOCATION, VoxelOctoTree *> &plane_map);
+  bool processFrame(cv::Mat &img, vector<pointWithVar> &pg,
+                    const unordered_map<VOXEL_LOCATION, VoxelOctoTree *> &feat_map, double img_time,
+                    const std::function<bool()>& allow_map_write = {});
+  void retrieveFromVisualSparseMap(cv::Mat img, vector<pointWithVar> &pg,
+                                   const unordered_map<VOXEL_LOCATION, VoxelOctoTree *> &plane_map,
+                                   const std::function<void(VisualPoint*, Feature*)>& before_lookup_write = {});
   void generateVisualMapPoints(cv::Mat img, vector<pointWithVar> &pg);
   bool addObservation(VisualPoint& point, const cv::Mat& img, const V2D& pc, int search_level);
   void setImuToLidarExtrinsic(const V3D &transl, const M3D &rot);
