@@ -12,6 +12,7 @@ which is included as part of this source code package.
 
 #include "IMU_Processing.h"
 #include "replay_timing_audit.hpp"
+#include "estimator_trace.hpp"
 #include "session_gravity.h"
 #include <iterator>
 #include <rcpputils/asserts.hpp>
@@ -276,6 +277,7 @@ void ImuProcess::observeStaticRate(const MeasureGroup &meas, double epoch, State
         reset.block<3,3>(0,0) -= .5*skew;
         state.cov = (reset*state.cov*reset.transpose()).eval();
         RCLCPP_INFO(rclcpp::get_logger("imu"), "static gyro update t=%.6f n=%d", epoch, static_count_);
+        if (estimator_trace::enabled()) estimator_trace::record(epoch, "static_gyro", state);
       }
     }
     static_begin_ = -1.;
@@ -319,6 +321,11 @@ void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_
   // printf("[ IMU ] lidar_scan_index_now: %d \n", lidar_meas.lidar_scan_index_now);
 
   const double prop_end_time = lidar_meas.lio_vio_flg == LIO ? meas.lio_time : meas.vio_time;
+  const bool trace = estimator_trace::enabled();
+  if (trace) {
+    estimator_trace::window.begin = prop_beg_time;
+    estimator_trace::window.end = prop_end_time;
+  }
 
   /*** cut lidar point based on the propagation-start time and required
    * propagation-end time ***/
@@ -435,6 +442,7 @@ void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_
       }
 
       dt_all += dt;
+      if (trace) estimator_trace::window.add(dt);
       // printf("[ LIO Propagation ] dt: %lf \n", dt);
 
       /* covariance propagation */

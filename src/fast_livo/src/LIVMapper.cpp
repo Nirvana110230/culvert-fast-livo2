@@ -17,6 +17,7 @@ which is included as part of this source code package.
 
 #include "LIVMapper.h"
 #include "observation.hpp"
+#include "estimator_trace.hpp"
 #include "keyframe_export.h"
 #include "rolling_csv.hpp"
 #include "replay_timing_audit.hpp"
@@ -713,7 +714,16 @@ void LIVMapper::run(rclcpp::Node::SharedPtr &node, std::function<bool()> next_re
     ++synced;
     handleFirstFrame();
 
+    const bool trace = estimator_trace::enabled();
+    const auto& measurement = LidarMeasures.measures.back();
+    if (trace) {
+      estimator_trace::update_index = synced;
+      estimator_trace::window = {};
+      estimator_trace::record(LidarMeasures.last_lio_update_time, "prior", _state, measurement.imu.size());
+    }
     processImu();
+    if (trace)
+      estimator_trace::record(LidarMeasures.last_lio_update_time, "propagated", _state, measurement.imu.size());
 
     // if (!p_imu->imu_time_init) continue;
 
@@ -722,8 +732,14 @@ void LIVMapper::run(rclcpp::Node::SharedPtr &node, std::function<bool()> next_re
     event.stamp=LidarMeasures.last_lio_update_time;
     const auto study_before=_state;
     const double study_start=wall();
+    const auto visual_steps_before = vio_manager->visual_update_steps;
     stateEstimationAndMapping();
     if (event.stamp>0) observation::write(LidarMeasures.lio_vio_flg==VIO?'V':'L',study_before,_state,(wall()-study_start)*1000);
+    if (trace)
+      estimator_trace::record(LidarMeasures.last_lio_update_time, LidarMeasures.lio_vio_flg == VIO ? "VIO" : "LIO",
+                              _state, measurement.imu.size(), voxelmap_manager->voxel_map_.size(),
+                              vio_manager->feat_map.size(), LidarMeasures.lio_vio_flg == VIO ? 0 : event.accepted,
+                              vio_manager->visual_update_steps - visual_steps_before);
     const auto sampled_at = wall();
     if (last_sample < 0 || sampled_at - last_sample >= 1.0) {
       last_sample = sampled_at;
