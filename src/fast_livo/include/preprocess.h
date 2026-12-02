@@ -168,6 +168,7 @@ public:
   int lidar_type, point_filter_num, N_SCANS;
   
   bool feature_enabled, given_offset_time;
+  bool preserve_livox_offsets = false;
   std::shared_ptr<rclcpp::Publisher<sensor_msgs::msg::PointCloud2>> pub_full;
   std::shared_ptr<rclcpp::Publisher<sensor_msgs::msg::PointCloud2>> pub_surf;
   std::shared_ptr<rclcpp::Publisher<sensor_msgs::msg::PointCloud2>> pub_corn;

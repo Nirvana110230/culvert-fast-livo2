@@ -112,6 +112,15 @@ void Preprocess::avia_handler(const livox_ros_driver2::msg::CustomMsg::SharedPtr
   pl_full.clear();
   double t1 = omp_get_wtime();
   int plsize = msg->point_num;
+  if (preserve_livox_offsets) {
+    const auto& stamp = msg->header.stamp;
+    if (stamp.sec < 0 ||
+        msg->timebase != uint64_t{static_cast<uint32_t>(stamp.sec)} * 1000000000 + stamp.nanosec ||
+        msg->point_num != msg->points.size() ||
+        !std::is_sorted(msg->points.begin(), msg->points.end(),
+                        [](const auto& a, const auto& b) { return a.offset_time < b.offset_time; }))
+      throw std::runtime_error("Invalid Livox packet for acquisition-offset preservation");
+  }
   replay_timing::Preprocess timing;
   const bool audit = replay_timing::directory() != nullptr;
   printf("[ Preprocess ] Input point number: %d \n", plsize);
@@ -190,9 +199,9 @@ void Preprocess::avia_handler(const livox_ros_driver2::msg::CustomMsg::SharedPtr
         pl_full[i].intensity = msg->points[i].reflectivity;
         pl_full[i].curvature = msg->points[i].offset_time / float(1000000); // use curvature as time of each laser points
 
-        if (i == 0)
+        if (!preserve_livox_offsets && i == 0)
           pl_full[i].curvature = fabs(pl_full[i].curvature) < 1.0 ? pl_full[i].curvature : 0.0;
-        else
+        else if (!preserve_livox_offsets)
         {
           // if(fabs(pl_full[i].curvature - pl_full[i - 1].curvature) > 1.0) ROS_ERROR("time jump: %f", fabs(pl_full[i].curvature - pl_full[i - 1].curvature));
           pl_full[i].curvature = fabs(pl_full[i].curvature - pl_full[i - 1].curvature) < 1.0

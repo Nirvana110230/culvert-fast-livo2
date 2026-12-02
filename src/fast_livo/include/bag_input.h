@@ -6,6 +6,8 @@
 #include <chrono>
 #include <thread>
 #include <fstream>
+#include <limits>
+#include <cmath>
 
 // Deliver the recorded CDR messages to the production callbacks in bag order.
 // The caller drains every ready estimator update before asking for more input.
@@ -16,12 +18,8 @@ public:
     start_ns_ = std::chrono::duration_cast<std::chrono::nanoseconds>(reader_.get_metadata().starting_time.time_since_epoch()).count();
     if (const char* limit=std::getenv("STUDY_PREFIX_SECONDS")) prefix_=std::stod(limit);
     unpaced_ = std::getenv("FAST_LIVO2_OFFLINE_UNPACED") != nullptr;
-    if (const char* stamp = std::getenv("FAST_LIVO2_OFFLINE_START_STAMP")) {
-      const double start = std::stod(stamp);
-      if (!std::isfinite(start) || start < 0 || start >= 2147483648.0)
-        throw std::runtime_error("Invalid replay start measurement stamp");
-      first_measurement_ns_ = std::llround(start * 1e9);
-    }
+    first_measurement_ns_ = minimumStamp("FAST_LIVO2_OFFLINE_START_STAMP");
+    first_imu_ns_ = std::max(first_measurement_ns_, minimumStamp("FAST_LIVO2_OFFLINE_IMU_START_STAMP"));
     rosbag2_storage::StorageFilter filter;
     filter.topics = {mapper.lid_topic, mapper.imu_topic};
     if (mapper.img_en) filter.topics.push_back(mapper.img_topic);
@@ -55,28 +53,43 @@ public:
     }
     const auto& name = message->topic_name;
     if (name == mapper_.imu_topic)
-      deliver<sensor_msgs::msg::Imu>(*message, &LIVMapper::imu_cbk);
+      deliver<sensor_msgs::msg::Imu>(*message, &LIVMapper::imu_cbk, first_imu_ns_);
     else if (name == mapper_.lid_topic)
-      deliver<livox_ros_driver2::msg::CustomMsg>(*message, &LIVMapper::livox_pcl_cbk);
+      deliver<livox_ros_driver2::msg::CustomMsg>(*message, &LIVMapper::livox_pcl_cbk, first_measurement_ns_);
     else if (name == mapper_.img_topic)
-      deliver<sensor_msgs::msg::Image>(*message, &LIVMapper::img_cbk);
+      deliver<sensor_msgs::msg::Image>(*message, &LIVMapper::img_cbk, first_measurement_ns_);
     else throw std::runtime_error("Unexpected unfiltered bag topic " + name);
     ++counts_[name];
     return true;
   }
 
   void verify() const {
-    if (prefix_done_) return;
-    if (counts_ != expected_) throw std::runtime_error("Bag did not deliver the expected topic counts");
+    if (!prefix_done_ && counts_ != expected_)
+      throw std::runtime_error("Bag did not read the expected topic counts");
+    for (const auto& topic : expected_) {
+      if (!offered_.count(topic.first))
+        throw std::runtime_error("Replay selected no records for " + topic.first);
+    }
   }
 
 private:
+  static int64_t minimumStamp(const char* setting) {
+    const char* stamp = std::getenv(setting);
+    if (!stamp) return std::numeric_limits<int64_t>::min();
+    const double start = std::stod(stamp);
+    if (!std::isfinite(start) || start < 0 || start >= 2147483648.0)
+      throw std::runtime_error(std::string("Invalid replay start measurement stamp: ") + setting);
+    return std::llround(start * 1e9);
+  }
+
   template<class T, class Callback>
-  void deliver(const rosbag2_storage::SerializedBagMessage& record, Callback callback) {
+  void deliver(const rosbag2_storage::SerializedBagMessage& record, Callback callback, int64_t first_stamp) {
     auto message = decode<T>(record);
     const auto& stamp = message->header.stamp;
     const int64_t ns = int64_t{stamp.sec} * 1000000000 + stamp.nanosec;
-    if (ns >= first_measurement_ns_) (mapper_.*callback)(message);
+    if (ns < first_stamp) return;
+    (mapper_.*callback)(message);
+    ++offered_[record.topic_name];
   }
 
   template<class T> static std::shared_ptr<T> decode(const rosbag2_storage::SerializedBagMessage& record) {
@@ -86,11 +99,11 @@ private:
     return output;
   }
   std::chrono::steady_clock::time_point first_;
-  int64_t start_ns_=0, first_measurement_ns_=0;
+  int64_t start_ns_=0, first_measurement_ns_=0, first_imu_ns_=0;
   bool started_=false, prefix_done_=false, unpaced_=false;
   double prefix_=0, next_report_=0, max_late_=0, last_offset_=0;
   std::ofstream pace_{"pace.csv"};
   LIVMapper& mapper_;
   rosbag2_cpp::Reader reader_;
-  std::map<std::string, size_t> expected_, counts_;
+  std::map<std::string, size_t> expected_, counts_, offered_;
 };

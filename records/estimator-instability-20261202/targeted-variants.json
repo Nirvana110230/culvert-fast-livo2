@@ -1,0 +1,282 @@
+[
+  {
+    "run": "A",
+    "samples": 2978,
+    "matched_samples": 2978,
+    "first_s": 3.4,
+    "last_s": 301.1,
+    "last_matched_s": 301.1,
+    "matched_fraction": 1.0,
+    "position_xyz_m": {
+      "samples": 2978,
+      "rmse": [
+        0.01935094329068503,
+        0.7887680876268793,
+        0.03390807277792427
+      ],
+      "absolute_p95": [
+        0.031013165378502985,
+        2.5960070114114138,
+        0.062373644513441906
+      ],
+      "final": [
+        -0.02712736023488027,
+        -0.005991231256406826,
+        0.009815924819684518
+      ]
+    },
+    "tilt_deg": {
+      "samples": 2978,
+      "rmse": 0.6464929747324053,
+      "absolute_p95": 1.1224436413551189,
+      "final": 0.2075131916095327
+    },
+    "maximum_speed_m_s": 1.3364186283589998,
+    "phases": {
+      "branch_enter": {
+        "window_s": [
+          82.004,
+          175.364
+        ],
+        "matched_time_coverage": 1.0,
+        "axis_error_m": {
+          "samples": 933,
+          "rmse": 0.025079645838011668,
+          "absolute_p95": 0.045817901314729424,
+          "final": -0.08044535918950046
+        },
+        "axis_estimated_delta_m": 25.15120655064144,
+        "axis_truth_delta_m": 25.228703227338624,
+        "first_abs_1m_s": null,
+        "maximum_speed_m_s": 0.3871282155843019
+      },
+      "branch_reverse": {
+        "window_s": [
+          180.424,
+          291.504
+        ],
+        "matched_time_coverage": 1.0,
+        "axis_error_m": {
+          "samples": 1111,
+          "rmse": 1.2014665945304757,
+          "absolute_p95": 2.76849316806401,
+          "final": -0.0045818326705995855
+        },
+        "axis_estimated_delta_m": -22.354762325240333,
+        "axis_truth_delta_m": -25.219010655884112,
+        "first_abs_1m_s": 180.5,
+        "maximum_speed_m_s": 0.6772601151731008
+      }
+    }
+  },
+  {
+    "run": "A-imu-start",
+    "samples": 2978,
+    "matched_samples": 2978,
+    "first_s": 3.4,
+    "last_s": 301.1,
+    "last_matched_s": 301.1,
+    "matched_fraction": 1.0,
+    "position_xyz_m": {
+      "samples": 2978,
+      "rmse": [
+        0.13801425763756367,
+        11.958088814458945,
+        0.10204578081155649
+      ],
+      "absolute_p95": [
+        0.19969573432208468,
+        28.255884304263557,
+        0.2827986143010993
+      ],
+      "final": [
+        -0.17816732344687303,
+        -1.2961213816971393,
+        0.004304552596207101
+      ]
+    },
+    "tilt_deg": {
+      "samples": 2978,
+      "rmse": 0.623656258276189,
+      "absolute_p95": 1.1012608841369411,
+      "final": 0.29749063042563795
+    },
+    "maximum_speed_m_s": 1.8499336361713443,
+    "phases": {
+      "branch_enter": {
+        "window_s": [
+          82.004,
+          175.364
+        ],
+        "matched_time_coverage": 1.0,
+        "axis_error_m": {
+          "samples": 933,
+          "rmse": 0.6029605711579576,
+          "absolute_p95": 0.25146007184883784,
+          "final": -4.724227712253814
+        },
+        "axis_estimated_delta_m": 20.50621467388326,
+        "axis_truth_delta_m": 25.228703227338624,
+        "first_abs_1m_s": 171.8,
+        "maximum_speed_m_s": 1.0760622849183046
+      },
+      "branch_reverse": {
+        "window_s": [
+          180.424,
+          291.504
+        ],
+        "matched_time_coverage": 1.0,
+        "axis_error_m": {
+          "samples": 1111,
+          "rmse": 19.495637110488985,
+          "absolute_p95": 29.174740228011952,
+          "final": -1.2861090590423594
+        },
+        "axis_estimated_delta_m": -15.982940241952088,
+        "axis_truth_delta_m": -25.219010655884112,
+        "first_abs_1m_s": 180.5,
+        "maximum_speed_m_s": 1.8499336361713443
+      }
+    }
+  },
+  {
+    "run": "p2-imu-start",
+    "samples": 2978,
+    "matched_samples": 2978,
+    "first_s": 3.4,
+    "last_s": 301.1,
+    "last_matched_s": 301.1,
+    "matched_fraction": 1.0,
+    "position_xyz_m": {
+      "samples": 2978,
+      "rmse": [
+        0.09890797796720002,
+        0.02827097606906889,
+        0.05262418171741756
+      ],
+      "absolute_p95": [
+        0.11797580604206521,
+        0.05308915116260327,
+        0.10317821474559806
+      ],
+      "final": [
+        0.10398789900770211,
+        -0.004331520813285986,
+        0.010874072358790565
+      ]
+    },
+    "tilt_deg": {
+      "samples": 2978,
+      "rmse": 0.4756574553051193,
+      "absolute_p95": 0.7953407801527136,
+      "final": 0.10986725034781017
+    },
+    "maximum_speed_m_s": 0.49664513017153544,
+    "phases": {
+      "branch_enter": {
+        "window_s": [
+          82.004,
+          175.364
+        ],
+        "matched_time_coverage": 1.0,
+        "axis_error_m": {
+          "samples": 933,
+          "rmse": 0.037594705822177645,
+          "absolute_p95": 0.059621873737346204,
+          "final": -0.01330140151211267
+        },
+        "axis_estimated_delta_m": 25.21624635400273,
+        "axis_truth_delta_m": 25.228703227338624,
+        "first_abs_1m_s": null,
+        "maximum_speed_m_s": 0.3952363527643583
+      },
+      "branch_reverse": {
+        "window_s": [
+          180.424,
+          291.504
+        ],
+        "matched_time_coverage": 1.0,
+        "axis_error_m": {
+          "samples": 1111,
+          "rmse": 0.030574087946121292,
+          "absolute_p95": 0.04918288480889111,
+          "final": -0.00149810720351417
+        },
+        "axis_estimated_delta_m": -25.20671278922278,
+        "axis_truth_delta_m": -25.219010655884112,
+        "first_abs_1m_s": null,
+        "maximum_speed_m_s": 0.3857172742328684
+      }
+    }
+  },
+  {
+    "run": "native-offsets",
+    "samples": 2978,
+    "matched_samples": 2978,
+    "first_s": 3.4,
+    "last_s": 301.1,
+    "last_matched_s": 301.1,
+    "matched_fraction": 1.0,
+    "position_xyz_m": {
+      "samples": 2978,
+      "rmse": [
+        0.1526272400591582,
+        0.8450504740871276,
+        0.04723960417094437
+      ],
+      "absolute_p95": [
+        0.17857044748861303,
+        1.439690225540396,
+        0.07583153391720551
+      ],
+      "final": [
+        0.1735802112541247,
+        -1.2825553821931734,
+        0.022086816813384536
+      ]
+    },
+    "tilt_deg": {
+      "samples": 2978,
+      "rmse": 0.6714806167698439,
+      "absolute_p95": 1.1355714805410684,
+      "final": 0.2300143572896413
+    },
+    "maximum_speed_m_s": 1.22760633850923,
+    "phases": {
+      "branch_enter": {
+        "window_s": [
+          82.004,
+          175.364
+        ],
+        "matched_time_coverage": 1.0,
+        "axis_error_m": {
+          "samples": 933,
+          "rmse": 0.01591152681606716,
+          "absolute_p95": 0.029399412094506503,
+          "final": -0.039047857723542016
+        },
+        "axis_estimated_delta_m": 25.193843567897215,
+        "axis_truth_delta_m": 25.228703227338624,
+        "first_abs_1m_s": null,
+        "maximum_speed_m_s": 0.3822244844788047
+      },
+      "branch_reverse": {
+        "window_s": [
+          180.424,
+          291.504
+        ],
+        "matched_time_coverage": 1.0,
+        "axis_error_m": {
+          "samples": 1111,
+          "rmse": 1.3305349339032861,
+          "absolute_p95": 1.739361381265999,
+          "final": -1.2770517572133722
+        },
+        "axis_estimated_delta_m": -25.703453388765464,
+        "axis_truth_delta_m": -25.219010655884112,
+        "first_abs_1m_s": 180.8,
+        "maximum_speed_m_s": 1.22760633850923
+      }
+    }
+  }
+]

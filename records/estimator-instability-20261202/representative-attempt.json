@@ -1,0 +1,154 @@
+{
+  "run": "20261202-222825-228977",
+  "candidate": [
+    "sha256=360919dec9cad2f421afd22580c1986d26680b2c3e1780c283f4f6ee268558bd",
+    "vio.min_update_patches=16"
+  ],
+  "motion_pass": null,
+  "mission_completed": false,
+  "truth_xy_travel_m": 151.43705224299862,
+  "online_guard_stop": {
+    "stamp_s": "574.4",
+    "phase": "return_station_3",
+    "truth_stamp_s": "574.4",
+    "error_x_m": "4.117633790075217",
+    "error_y_m": "-0.2508374597306613",
+    "error_z_m": "-0.849360122156442",
+    "axial_error_m": "4.117633790075217",
+    "speed_mps": "0.7711738937410179",
+    "unhealthy_since_s": "573.4"
+  },
+  "main_grades": {
+    "outbound": {
+      "samples": 2631,
+      "truth_x_range_m": [
+        1.585245474199744,
+        99.42168929287874
+      ],
+      "truth_grade_pct": 0.5000000457801322,
+      "estimate_grade_pct": -0.39297629019814106
+    }
+  },
+  "pose_coverage": {
+    "criterion": "nearest native LIO measurement within 75 ms of 0.1 s grid; plane support does not validate accuracy; post-stop excluded",
+    "first_last_state_s": [
+      1.7,
+      576.3
+    ],
+    "monitored_before_stop": {
+      "window_s": [
+        2.7,
+        574.4
+      ],
+      "checkpoints": 5718,
+      "any_export": {
+        "count": 5276,
+        "fraction": 0.9227002448408534
+      },
+      "plane_matched": {
+        "count": 5276,
+        "fraction": 0.9227002448408534
+      }
+    },
+    "complete_branch_reverse": {
+      "window_s": [
+        152.704,
+        259.504
+      ],
+      "checkpoints": 1069,
+      "any_export": {
+        "count": 1069,
+        "fraction": 1.0
+      },
+      "plane_matched": {
+        "count": 1069,
+        "fraction": 1.0
+      }
+    },
+    "post_turn_forward_attempt": {
+      "window_s": [
+        566.144,
+        574.4
+      ],
+      "checkpoints": 83,
+      "any_export": {
+        "count": 83,
+        "fraction": 1.0
+      },
+      "plane_matched": {
+        "count": 83,
+        "fraction": 1.0
+      }
+    }
+  },
+  "return_propagation": [
+    {
+      "window_s": [
+        550,
+        564.3
+      ],
+      "lio_rows": 143,
+      "closed_imu_reconstruction_rows": 143,
+      "sum_terms_m_s": {
+        "prop_x": 0.896536006794492,
+        "prop_tilt_x": 1.716225159861897,
+        "prop_accel_bias_x": -0.4263380725886934,
+        "prop_reference_x": -0.3933510804787121,
+        "lio_update_x": -0.8177480529267936,
+        "vio_update_x": -0.27651629606415373,
+        "actual_delta_v_x": -0.19772834219645552
+      }
+    },
+    {
+      "window_s": [
+        564.3,
+        566.1
+      ],
+      "lio_rows": 18,
+      "closed_imu_reconstruction_rows": 18,
+      "sum_terms_m_s": {
+        "prop_x": 0.36512600967913617,
+        "prop_tilt_x": 0.3074242220495294,
+        "prop_accel_bias_x": 0.1721458739155142,
+        "prop_reference_x": -0.11444408628590749,
+        "lio_update_x": -0.2480775290020917,
+        "vio_update_x": -0.13897425902218358,
+        "actual_delta_v_x": -0.021925778345139115
+      }
+    },
+    {
+      "window_s": [
+        566.1,
+        570
+      ],
+      "lio_rows": 39,
+      "closed_imu_reconstruction_rows": 39,
+      "sum_terms_m_s": {
+        "prop_x": 0.4130271732372218,
+        "prop_tilt_x": 0.6633566229849258,
+        "prop_accel_bias_x": 0.34376856642519993,
+        "prop_reference_x": -0.5940980161729045,
+        "lio_update_x": -0.13128743103438187,
+        "vio_update_x": -0.2379992339248106,
+        "actual_delta_v_x": 0.04374050827802937
+      }
+    },
+    {
+      "window_s": [
+        570,
+        574.4
+      ],
+      "lio_rows": 44,
+      "closed_imu_reconstruction_rows": 44,
+      "sum_terms_m_s": {
+        "prop_x": 0.8499318963742499,
+        "prop_tilt_x": 0.7583903405176546,
+        "prop_accel_bias_x": 0.37528305177511256,
+        "prop_reference_x": -0.283741495918518,
+        "lio_update_x": -0.15334580941258175,
+        "vio_update_x": 0.012491944738845549,
+        "actual_delta_v_x": 0.7090780317005138
+      }
+    }
+  ]
+}

@@ -847,16 +847,37 @@ void VIOManager::computeJacobianAndUpdateEKF(cv::Mat img)
   const auto starting_steps = visual_update_steps;
   
   compute_jacobian_time = update_ekf_time = 0.0;
-
+  const auto update_level = [&](int level) {
+    if (!inverse_composition_en) return updateState(img, level);
+    has_ref_patch_cache = false;
+    return updateStateInverse(img, level);
+  };
   for (int level = patch_pyrimid_level - 1; level >= 0; level--)
   {
-    if (inverse_composition_en)
-    {
-      has_ref_patch_cache = false;
-      updateStateInverse(img, level);
+    if (min_update_patches == 0) {
+      update_level(level);
+      continue;
     }
-    else
-      updateState(img, level);
+    const StatesGroup prior = *state;
+    const StateMatrix prior_gain = G;
+    const StateMatrix prior_information = H_T_H;
+    const auto prior_steps = visual_update_steps;
+    const auto prior_errors = visual_submap->errors;
+    auto& diagnostics = observation::event;
+    const auto prior_diagnostics = diagnostics;
+    if (update_level(level)) continue;
+
+    // Keep the mean, covariance information and counters on the same level.
+    const int rejections = diagnostics.rejected_low_support;
+    const int rejected_patches = diagnostics.rejected_patches;
+    *state = prior;
+    G = prior_gain;
+    H_T_H = prior_information;
+    visual_update_steps = prior_steps;
+    visual_submap->errors = prior_errors;
+    diagnostics = prior_diagnostics;
+    diagnostics.rejected_low_support = rejections;
+    diagnostics.rejected_patches = rejected_patches;
   }
   if (starting_steps == visual_update_steps) return;
   state->cov -= (G * state->cov).eval();
@@ -1424,7 +1445,7 @@ void VIOManager::precomputeReferencePatches(int level)
 
 bool VIOManager::acceptsPhotometricSupport(int pixel_rows) const
 {
-  if (pixel_rows == 0) return false;
+  if (min_update_patches == 0) return pixel_rows != 0;
   const int patches = pixel_rows / patch_size_total;
   if (patches >= min_update_patches) return true;
   ++observation::event.rejected_low_support;
@@ -1432,9 +1453,9 @@ bool VIOManager::acceptsPhotometricSupport(int pixel_rows) const
   return false;
 }
 
-void VIOManager::updateStateInverse(cv::Mat img, int level)
+bool VIOManager::updateStateInverse(cv::Mat img, int level)
 {
-  if (total_points == 0) return;
+  if (total_points == 0) return true;
   StatesGroup old_state = (*state);
   V2D pc;
   MD(1, 2) Jimg;
@@ -1510,7 +1531,7 @@ void VIOManager::updateStateInverse(cv::Mat img, int level)
     if (!acceptsPhotometricSupport(n_meas))
     {
       *state = old_state;
-      break;
+      return false;
     }
     error /= n_meas;
 
@@ -1527,6 +1548,13 @@ void VIOManager::updateStateInverse(cv::Mat img, int level)
       H_T_H.setZero();
       G.setZero();
       H_T_H.block<6, 6>(0, 0) = H_sub_T * H_sub;
+      auto& diagnostics = observation::event;
+      diagnostics.info = H_T_H.block<6, 6>(0, 0) / img_point_cov;
+      diagnostics.linear_rotation = state->rot_end;
+      diagnostics.pixels = n_meas;
+      diagnostics.rms = std::sqrt(error);
+      diagnostics.level = level;
+      ++diagnostics.steps;
       MD(DIM_STATE, DIM_STATE) &&K_1 = (H_T_H + (state->cov / img_point_cov).inverse()).inverse();
       auto &&HTz = H_sub_T * z;
       auto vec = (*state_propagat) - (*state);
@@ -1549,11 +1577,12 @@ void VIOManager::updateStateInverse(cv::Mat img, int level)
 
     if (iteration == max_iterations || EKF_end) break; 
   }
+  return true;
 }
 
-void VIOManager::updateState(cv::Mat img, int level)
+bool VIOManager::updateState(cv::Mat img, int level)
 {
-  if (total_points == 0) return;
+  if (total_points == 0) return true;
   StatesGroup old_state = (*state);
 
   VectorXd z;
@@ -1658,7 +1687,7 @@ void VIOManager::updateState(cv::Mat img, int level)
     if (!acceptsPhotometricSupport(n_meas))
     {
       *state = old_state;
-      break;
+      return false;
     }
     error /= n_meas;
     
@@ -1718,6 +1747,7 @@ void VIOManager::updateState(cv::Mat img, int level)
     if (iteration == max_iterations || EKF_end) break;
   }
   // if (state->inv_expo_time < 0.0)  {ROS_ERROR("reset expo time!!!!!!!!!!\n"); state->inv_expo_time = 0.0;}
+  return true;
 }
 
 void VIOManager::updateFrameState(StatesGroup state)

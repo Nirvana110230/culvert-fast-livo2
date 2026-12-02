@@ -147,6 +147,7 @@ void LIVMapper::readParameters(rclcpp::Node::SharedPtr &node)
   this->node->declare_parameter<int>("preprocess.lidar_type", AVIA);
   this->node->declare_parameter<int>("preprocess.scan_line",6);
   this->node->declare_parameter<int>("preprocess.point_filter_num", 3);
+  this->node->declare_parameter<bool>("preprocess.preserve_livox_offsets", false);
   this->node->declare_parameter<bool>("preprocess.feature_extract_enabled", false);
 
   this->node->declare_parameter<int>("pcd_save.interval", -1);
@@ -209,6 +210,7 @@ void LIVMapper::readParameters(rclcpp::Node::SharedPtr &node)
   this->node->get_parameter("preprocess.lidar_type", p_pre->lidar_type);
   this->node->get_parameter("preprocess.scan_line", p_pre->N_SCANS);
   this->node->get_parameter("preprocess.point_filter_num", p_pre->point_filter_num);
+  this->node->get_parameter("preprocess.preserve_livox_offsets", p_pre->preserve_livox_offsets);
   this->node->get_parameter("preprocess.feature_extract_enabled", p_pre->feature_enabled);
 
   this->node->get_parameter("pcd_save.interval", pcd_save_interval);
