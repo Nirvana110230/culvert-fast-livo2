@@ -1,0 +1,33 @@
+{
+  "first_latch": {
+    "stamp_s": "176.59999999999999",
+    "stage": "prediction",
+    "status": "diverged",
+    "reason": "excessive_speed",
+    "map_write_allowed": "0",
+    "matches": "-1",
+    "finite_state": "1",
+    "speed_m_s": "0.84435642250542065",
+    "x": "9.5848591120561686",
+    "y": "24.891821835128638",
+    "z": "3.9331374630405587",
+    "vx": "-0.072806897995053577",
+    "vy": "-0.84114119247886199",
+    "vz": "0.010882010187838125",
+    "first_trust_loss_s": "176.59999999999999"
+  },
+  "last_fence_log_sim_s": 303.9,
+  "fenced_state_stages": {
+    "LIO_fenced_prediction": 1273,
+    "VIO_fenced_prediction": 1273
+  },
+  "trace_blocked_updates": 2548,
+  "constant_lidar_and_visual_voxel_counts": [
+    2276,
+    24
+  ],
+  "geometry_keyframes": 47,
+  "last_keyframe_sim_s": 175.0,
+  "geometry_points": 162229,
+  "raw_map_points": 645448
+}
