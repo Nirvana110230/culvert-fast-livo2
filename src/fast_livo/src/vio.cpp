@@ -1422,6 +1422,16 @@ void VIOManager::precomputeReferencePatches(int level)
   has_ref_patch_cache = true;
 }
 
+bool VIOManager::acceptsPhotometricSupport(int pixel_rows) const
+{
+  if (pixel_rows == 0) return false;
+  const int patches = pixel_rows / patch_size_total;
+  if (patches >= min_update_patches) return true;
+  ++observation::event.rejected_low_support;
+  observation::event.rejected_patches = std::max(observation::event.rejected_patches, patches);
+  return false;
+}
+
 void VIOManager::updateStateInverse(cv::Mat img, int level)
 {
   if (total_points == 0) return;
@@ -1497,7 +1507,7 @@ void VIOManager::updateStateInverse(cv::Mat img, int level)
       error += patch_error;
     }
 
-    if (!n_meas)
+    if (!acceptsPhotometricSupport(n_meas))
     {
       *state = old_state;
       break;
@@ -1645,7 +1655,7 @@ void VIOManager::updateState(cv::Mat img, int level)
       error += patch_error;
     }
 
-    if (!n_meas)
+    if (!acceptsPhotometricSupport(n_meas))
     {
       *state = old_state;
       break;

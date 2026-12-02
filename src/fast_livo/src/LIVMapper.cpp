@@ -109,6 +109,7 @@ void LIVMapper::readParameters(rclcpp::Node::SharedPtr &node)
   this->node->declare_parameter<bool>("vio.normal_en", true);
   this->node->declare_parameter<bool>("vio.inverse_composition_en", false);
   this->node->declare_parameter<int>("vio.max_iterations", 5);
+  this->node->declare_parameter<int>("vio.min_update_patches", 0);
   this->node->declare_parameter<int>("vio.img_point_cov", 100);
   this->node->declare_parameter<bool>("vio.raycast_en", false);
   exposure_estimate_en = startup_parameters::declareWithAlias(
@@ -267,6 +268,9 @@ void LIVMapper::initializeComponents(rclcpp::Node::SharedPtr &node)
   vio_manager->state = &_state;
   vio_manager->state_propagat = &state_propagat;
   vio_manager->max_iterations = max_iterations;
+  this->node->get_parameter("vio.min_update_patches", vio_manager->min_update_patches);
+  if (vio_manager->min_update_patches < 0)
+    throw std::invalid_argument("vio.min_update_patches must be nonnegative");
   vio_manager->img_point_cov = IMG_POINT_COV;
   vio_manager->normal_en = normal_en;
   vio_manager->inverse_composition_en = inverse_composition_en;

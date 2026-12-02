@@ -14,6 +14,7 @@ using Matrix = Eigen::Matrix<double,6,6>;
 struct Event {
   double stamp = 0, rms = NAN, q50 = NAN, q90 = NAN, depth_sum = 0;
   int visible = 0, candidates = 0, tested = 0, accepted = 0, pixels = 0, steps = 0, level = -1;
+  int rejected_low_support = 0, rejected_patches = 0;
   std::array<int,9> cells{};
   Matrix info = Matrix::Zero();
   Eigen::Matrix3d linear_rotation = Eigen::Matrix3d::Identity();
@@ -41,6 +42,7 @@ template<class S> void write(char mode, const S& before, const S& after, double 
     for(int i=0;i<9;++i) f<<",cell"<<i;
     f<<",dx,dy,dz,drx,dry,drz,x,y,z,qx,qy,qz,qw";
     for(auto prefix:{"h","p0","p1"}) for(int i=0;i<6;++i) for(int j=i;j<6;++j) f<<','<<prefix<<i<<j;
+    f<<",rejected_low_support,rejected_patches";
     f<<'\n'; return f;
   }();
   auto& e=event;
@@ -61,6 +63,7 @@ template<class S> void write(char mode, const S& before, const S& after, double 
   for(const Matrix& m:{world(e.info,e.linear_rotation),world(before.cov.template topLeftCorner<6,6>(),before.rot_end),
                       world(after.cov.template topLeftCorner<6,6>(),after.rot_end)})
     for(int i=0;i<6;++i) for(int j=i;j<6;++j) csv<<','<<m(i,j);
+  csv<<','<<e.rejected_low_support<<','<<e.rejected_patches;
   csv<<'\n';
 }
 }
