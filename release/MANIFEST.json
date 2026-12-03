@@ -1,0 +1,64 @@
+{
+  "name": "FAST-LIVO2 Culvert V1.0",
+  "tag": "v1.0.0",
+  "upstream": {
+    "repository": "https://github.com/hku-mars/FAST-LIVO2",
+    "base": "b145cbdd5816176f2962036ce081d6c6cf2fcf9a",
+    "checked_head": "0d2c0346107b75b59934975adec9a6eeeb913c64",
+    "ros2_port_repository": "https://github.com/Robotic-Developer-Road/FAST-LIVO2",
+    "ros2_port": "837b7bbc1431cb04cf936528e52c83c835efba8e"
+  },
+  "frontend": {
+    "source": "076411d4aae7a640e225b3b59b3da32dc0255d14",
+    "elf": "/data/robot/livo_pgo_dev/visual_fusion_repair_20261130/affine/fastlivo_mapping",
+    "sha256": "bfa5d83f765c2319e85bdc69b905654a0e9f9fdd964ad6b363b593f1498a5ce5",
+    "gnu_build_id": "29d6693b274dd3e46b9046a8ef0a20a1e280abb0",
+    "config": "resolved.yaml",
+    "config_sha256": "803f4b6445a6386c0af0fc9c1ee75792bdda0470bae34ecf05e710f22b0e1581",
+    "effective": "LIVO, forward affine patch, strict windows, interval deskew, stationary gyro update; fixed filter exposure; session gravity during export"
+  },
+  "field": {
+    "repository": "https://github.com/Nirvana110230/culvert-navigation",
+    "revision": "f5327764b36e9d350f1208792dcf91078b169191",
+    "unit": "culvert-p1-r34-field.service",
+    "domain": 215,
+    "camera_sha256": "c83b006557c83dfae79566a2932ce2cf8b36595f5a71fcd747ab4dd2794cb6fe",
+    "driver_sha256": "2789befd457f2b4de2cd1c6ecb75bdb69985acc40230d91f916f23a203645f55"
+  },
+  "backend": {
+    "core": "59c47ee",
+    "source": "f6d0792e9aeb5e3825b916451918ac56cba9f1cb",
+    "script_lock": "runtime.sha256",
+    "output": "A: gravity-aligned LIO; B: automatic loop PGO; C: inertial-direction and shared-plane reconstruction"
+  },
+  "dependencies": {
+    "platform": "Orange Pi 5 Ultra / RK3588 / AArch64",
+    "os": "Ubuntu 22.04",
+    "ros": "Humble",
+    "gcc": "11.4.0",
+    "python": "3.10",
+    "pcl": "1.12.1",
+    "opencv": "4.5.4",
+    "gtsam": "4.3a1",
+    "small_gicp": "1.0.1",
+    "numpy": "1.26.4",
+    "scipy": "1.11.4",
+    "wheel_lock": "../backend/arm64-wheel-lock.json"
+  },
+  "navigation": {
+    "fixed_prior": "corridor03_structure_C / R3-20261129-v1",
+    "prior_pcd_sha256": "fd40af24e478a4897cca398bb824c555cff79df2557f63dc39dae36634a25fc4",
+    "low_rate_localizer": "1b6af267f66082b55410dfa90fae1bed8e3c3093",
+    "native_topics": [
+      "/culvert_source/state",
+      "/culvert_source/scan"
+    ],
+    "navigation_allowed": false
+  },
+  "operation": {
+    "entry": "~/culvert-map",
+    "replay_domain": 216,
+    "live_runs": "/data/robot/maps/fast_livo2/field_r34",
+    "replay_runs": "/data/robot/maps/fast_livo2/culvert_v1_replays"
+  }
+}

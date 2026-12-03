@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Keep the field supervisor and the mapping algorithms at their accepted revisions.
+set -eo pipefail
+here=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
+base=/data/robot/livo_pgo_dev/candidate_z_20261128
+p1=/data/robot/livo_pgo_dev/visual_fusion_repair_20261130/affine
+field=/home/orangepi/culvert_navigation_ws/p1_r34_field_20261201/scripts/field
+map_root=/data/robot/maps/fast_livo2
+version='FAST-LIVO2 Culvert V1.0'
+field_revision=f5327764b36e9d350f1208792dcf91078b169191
+
+usage() {
+    cat <<'HELP'
+culvert-map start NAME --minutes MIN
+culvert-map status
+culvert-map view [RUN]
+culvert-map stop
+culvert-map replay RUN_OR_RAW_BAG [--seconds N]
+culvert-map optimize [FIELD_RUN [STATIC_START STATIC_END ...]]
+culvert-map verify
+culvert-map version
+HELP
+}
+
+verify() {
+    if [[ $(findmnt -n -o TARGET --target "$here") != /data ]]; then
+        echo '发行目录所在的 NVMe 未挂载。' >&2
+        return 1
+    fi
+    if [[ $(git -C "$field" rev-parse HEAD) != "$field_revision" ]]; then
+        echo '现场入口提交与发行锁不一致。' >&2
+        return 1
+    fi
+    git -C "$field" diff --quiet HEAD -- .
+    (cd "$base"; sha256sum --check --quiet "$here/runtime.sha256")
+    (cd "$here"; sha256sum --check --quiet config.sha256)
+    ROS_DOMAIN_ID=215 bash "$field/frontend.sh" software /tmp
+}
+
+show_version() {
+    printf '%s\n前端源码 %s\n现场入口源码 %s\n运行 ELF %s\n' "$version" \
+        076411d4aae7a640e225b3b59b3da32dc0255d14 "$field_revision" "$p1/fastlivo_mapping"
+    if [[ -f $here/deployment-revision ]]; then
+        printf '发行提交 %s\n' "$(cat "$here/deployment-revision")"
+    fi
+}
+
+replay() {
+    if [[ $# != 1 && $# != 3 ]] || [[ $# == 3 && ($2 != --seconds || ! $3 =~ ^[0-9]+([.][0-9]+)?$) ]]; then
+        usage >&2
+        return 2
+    fi
+    local bag output
+    bag=$(realpath -e -- "$1")
+    [[ ! -d $bag/raw_bag ]] || bag=$(realpath -e -- "$bag/raw_bag")
+    [[ -f $bag/metadata.yaml ]]
+    verify
+    unset AMENT_PREFIX_PATH CMAKE_PREFIX_PATH COLCON_PREFIX_PATH PYTHONPATH LD_LIBRARY_PATH
+    source "$base/env.sh"
+    unset FAST_LIVO2_OFFLINE_BAG STUDY_MUTE_VISION STUDY_PREFIX_SECONDS STUDY_GEOMETRY_ONLY
+    unset FAST_LIVO_KF_INTERVAL_S FAST_LIVO_KF_DISTANCE_M FAST_LIVO_KF_ANGLE_DEG
+    unset FAST_LIVO_DIAGNOSTICS_DIR FAST_LIVO2_REPLAY_DOMAIN ROS_NAMESPACE
+    if [[ $# == 3 ]]; then
+        if [[ ! $3 =~ [1-9] ]]; then
+            echo '回放秒数必须大于零。' >&2
+            return 2
+        fi
+        export STUDY_PREFIX_SECONDS=$3
+    fi
+    export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=216 OMP_MAX_ACTIVE_LEVELS=1 OMP_DYNAMIC=FALSE
+    mkdir -p "$map_root/culvert_v1_replays"
+    output=$(mktemp -d "$map_root/culvert_v1_replays/replay_XXXXXXXX")
+    printf '回放输出 %s\n' "$output/frontend"
+    PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$base/runtime" /usr/bin/python3 - \
+        "$p1/fastlivo_mapping" "$bag" "$output/frontend" "$here/resolved.yaml" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+import offline
+
+offline.ALGORITHM = Path(sys.argv.pop(1))
+sys.argv[0] = "culvert-map replay"
+output = Path(sys.argv[2])
+config = Path(sys.argv[3])
+sys.argv[3:] = ["--params", str(config), "--strict-windows"]
+offline.main()
+params = offline.yaml.safe_load(config.read_bytes())["/**"]["ros__parameters"]
+manifest = {
+    "version": "FAST-LIVO2 Culvert V1.0",
+    "prefix_seconds": float(os.environ.get("STUDY_PREFIX_SECONDS", 0)) or None,
+    "parameters_from": "resolved.yaml",
+    "interval_deskew": params["imu.interval_deskew"],
+    "static_rate_update": params["imu.static_rate_update"],
+    "exposure_estimate": params["vio.exposure_estimate_en"],
+}
+(output / "release-replay.json").write_text(json.dumps(manifest, indent=2) + "\n")
+PY
+}
+
+command=${1:-help}
+[[ $# == 0 ]] || shift
+case "$command" in
+    start)
+        verify
+        exec bash "$field/start.sh" "$@"
+        ;;
+    status)
+        show_version
+        exec bash "$field/status.sh" "$@"
+        ;;
+    view)
+        exec bash "$field/view.sh" --map "$@"
+        ;;
+    stop)
+        exec bash "$field/stop.sh" "$@"
+        ;;
+    replay)
+        replay "$@"
+        ;;
+    optimize)
+        verify
+        if [[ $# == 0 ]]; then set -- "$map_root/field_r34/latest"; fi
+        unset AMENT_PREFIX_PATH CMAKE_PREFIX_PATH COLCON_PREFIX_PATH PYTHONPATH LD_LIBRARY_PATH
+        exec bash "$field/optimize.sh" "$@"
+        ;;
+    verify)
+        verify
+        ;;
+    version)
+        show_version
+        ;;
+    help|-h|--help)
+        usage
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+esac

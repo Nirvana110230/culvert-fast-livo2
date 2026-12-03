@@ -1,4 +1,21 @@
-# 香橙派 FAST-LIVO2 建图
+# FAST-LIVO2 Culvert V1.0
+
+正式发行由 [v1.0.0](https://github.com/Nirvana110230/culvert-fast-livo2/releases/tag/v1.0.0) 标识。实时运行第五轮 P1 的已验收 ARM64 ELF，采后运行 Candidate Z 的自动回环、GTSAM 和惯性方向／共享平面联合优化。北向和全局原点按会话定义。第三轮固定先验继续由原导航工程使用。
+
+已部署的 Orange Pi 5 Ultra 使用以下入口。运行参数和指纹见[发行清单](release/MANIFEST.json)，版本变化见 [CHANGELOG](CHANGELOG.md)，安装与回退见[板端说明](release/README.md)。
+
+```bash
+~/culvert-map start corridor06 --minutes 10
+~/culvert-map status
+~/culvert-map view
+~/culvert-map stop
+~/culvert-map optimize
+~/culvert-map replay /path/to/RUN --seconds 24
+```
+
+## 早期维护与复现资料
+
+### 香橙派 FAST-LIVO2 建图
 
 第三代候选已完成独立新采的 35 分钟走廊实物实验。1,248 个同点地面格的去平面 RMS 从 424.82 降至 137.27 mm，另有五处重访、在线校正历史和前端资源的定量评价。[第三轮现场技术报告与基线建议](docs/corridor-third-field-test-20261128.md)
 

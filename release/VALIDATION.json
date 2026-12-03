@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-03 (UTC+8)",
+  "platform": "Orange Pi 5 Ultra, aarch64, Ubuntu 22.04, ROS 2 Humble",
+  "native_build": {
+    "source": "076411d4aae7a640e225b3b59b3da32dc0255d14",
+    "build": "CMake Release, GCC 11.4.0, -fno-fast-math; Candidate Z private vikit/Livox/Sophus underlay",
+    "executable_sha256": "a2be0eacded4b58ad642cbab8ee17cdffbe73d197063e3f79220cb56c77eecce",
+    "missing_dynamic_libraries": 0,
+    "tests_passed": [
+      "image_window_regression",
+      "interval_motion_regression",
+      "keyframe_export_regression"
+    ]
+  },
+  "fifth_round_prefix_comparison": {
+    "seconds": 24,
+    "config_sha256": "803f4b6445a6386c0af0fc9c1ee75792bdda0470bae34ecf05e710f22b0e1581",
+    "both_exited": 0,
+    "lidar_messages": 269,
+    "imu_messages": 5402,
+    "image_messages": 213,
+    "synced_steps": 426,
+    "visual_update_frames": 210,
+    "visual_update_steps": 2471,
+    "states_compared": 424,
+    "keyframes": 5,
+    "maximum_absolute_state_csv_numeric_difference": 0,
+    "payload_replay": "original SQLite3, sequential native read, no bag copy"
+  },
+  "backend": {
+    "loop_right_jacobian_max_abs_difference": 5.003089054156362e-10,
+    "source_origin_transport_max_abs_difference": 1.1102230246251565e-16,
+    "plane_pose_landmark_jacobian_max_abs_difference": 3.179131402575308e-10,
+    "archived_fifth_round": {
+      "keyframes": 682,
+      "loops_accepted": 20,
+      "loops_considered": 53,
+      "geometry_points": 4018964,
+      "rgb_points": 434784,
+      "pgo_z_range_m": 3.582326845647682,
+      "structure_z_range_m": 0.4948791384190444
+    }
+  },
+  "boundary": "Current acceptance uses offline data and fixed artifact identity; live hardware acceptance is the archived fifth run."
+}
